@@ -22,6 +22,14 @@
                 <input id="sd_interactive_mode" type="checkbox" />
                 <span data-i18n="sd_interactive_mode_txt">Use interactive mode</span>
             </label>
+            <label for="sd_auto_generate" class="checkbox_label" title="After each character reply, generate a scene image from it (Last Message mode) and attach it to the reply.">
+                <input id="sd_auto_generate" type="checkbox" />
+                <span>Auto-generate scene image after each reply</span>
+            </label>
+            <label for="sd_auto_generate_free_vram" class="checkbox_label" title="After each image, unload the model from SD WebUI / Forge so the text backend has more VRAM. The next image will be slower.">
+                <input id="sd_auto_generate_free_vram" type="checkbox" />
+                <span>Free VRAM after each image (SD WebUI / Forge)</span>
+            </label>
             <label for="sd_multimodal_captioning" class="checkbox_label" data-i18n="[title]sd_multimodal_captioning" title="Use multimodal captioning to generate prompts for user and character portraits based on their avatars.">
                 <input id="sd_multimodal_captioning" type="checkbox" />
                 <span data-i18n="sd_multimodal_captioning_txt">Use multimodal captioning for portraits</span>

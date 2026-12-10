@@ -276,6 +276,8 @@ const defaultSettings = {
     // Refine mode
     refine_mode: false,
     interactive_mode: false,
+    auto_generate: false,
+    auto_generate_free_vram: false,
     multimodal_captioning: false,
     snap: false,
     free_extend: false,
@@ -535,6 +537,8 @@ async function loadSettings() {
     $('#sd_drawthings_url').val(extension_settings.sd.drawthings_url);
     $('#sd_drawthings_auth').val(extension_settings.sd.drawthings_auth);
     $('#sd_interactive_mode').prop('checked', extension_settings.sd.interactive_mode);
+    $('#sd_auto_generate').prop('checked', extension_settings.sd.auto_generate);
+    $('#sd_auto_generate_free_vram').prop('checked', extension_settings.sd.auto_generate_free_vram);
     $('#sd_openai_style').val(extension_settings.sd.openai_style);
     $('#sd_openai_quality').val(extension_settings.sd.openai_quality);
     $('#sd_openai_quality_gpt').val(extension_settings.sd.openai_quality_gpt);
@@ -654,6 +658,16 @@ function addPromptTemplates() {
 
 function onInteractiveModeInput() {
     extension_settings.sd.interactive_mode = !!$(this).prop('checked');
+    saveSettingsDebounced();
+}
+
+function onAutoGenerateInput() {
+    extension_settings.sd.auto_generate = !!$(this).prop('checked');
+    saveSettingsDebounced();
+}
+
+function onAutoGenerateFreeVramInput() {
+    extension_settings.sd.auto_generate_free_vram = !!$(this).prop('checked');
     saveSettingsDebounced();
 }
 
@@ -5233,6 +5247,80 @@ async function sdMessageButton($icon, { animate } = {}) {
     await context.saveChat();
 }
 
+let isAutoGenerating = false;
+
+/**
+ * Generates a scene image for a character reply and attaches it to that reply.
+ * Runs only when the "auto-generate" setting is on.
+ * @param {number} messageId Rendered message id
+ * @param {string} type Render type
+ */
+function onAutoGenerate(messageId, type) {
+    if (!extension_settings.sd.auto_generate || type === 'extension' || isAutoGenerating) {
+        return;
+    }
+
+    const context = getContext();
+    /** @type {ChatMessage} */
+    const message = context.chat[messageId];
+
+    if (!message || message.is_user || message.is_system || message.extra?.media?.length) {
+        return;
+    }
+
+    // Only the newest message, so loading or re-rendering old messages does nothing
+    if (Number(messageId) !== context.chat.length - 1) {
+        return;
+    }
+
+    isAutoGenerating = true;
+    const callback = async (prompt, imagePath, generationType, negative, _initiator, _prefixedPrompt, format) => {
+        if (context.chat[messageId] !== message) {
+            return; // chat changed or message deleted while generating
+        }
+        if (!message.extra || typeof message.extra !== 'object') {
+            message.extra = {};
+        }
+        message.extra.media = [{
+            url: imagePath,
+            type: isVideo(format) ? MEDIA_TYPE.VIDEO : MEDIA_TYPE.IMAGE,
+            title: prompt,
+            generation_type: generationType,
+            negative: negative,
+            source: MEDIA_SOURCE.GENERATED,
+        }];
+        message.extra.media_index = 0;
+        message.extra.media_display = MEDIA_DISPLAY.GALLERY;
+        message.extra.inline_image = true;
+        appendMediaToMessage(message, $(`.mes[mesid="${messageId}"]`), SCROLL_BEHAVIOR.KEEP);
+        await context.saveChat();
+    };
+
+    generatePicture(initiators.action, {}, triggerWords[generationMode.NOW][0], '', callback)
+        .catch(error => console.error('SD: Auto image generation failed', error))
+        .finally(async () => {
+            isAutoGenerating = false;
+            if (extension_settings.sd.auto_generate_free_vram && extension_settings.sd.source === sources.auto) {
+                await freeSdVram();
+            }
+        });
+}
+
+async function freeSdVram() {
+    try {
+        const result = await fetch('/api/sd/unload', {
+            method: 'POST',
+            headers: getRequestHeaders(),
+            body: JSON.stringify(getSdRequestBody()),
+        });
+        if (!result.ok) {
+            throw new Error('SD WebUI returned an error.');
+        }
+    } catch (error) {
+        console.warn('SD: Could not free VRAM', error);
+    }
+}
+
 async function onCharacterPromptShareInput() {
     // Not a valid state to share character prompt
     if (this_chid === undefined || selected_group) {
@@ -5861,6 +5949,8 @@ export async function init() {
     $('#sd_delete_style').on('click', onDeleteStyleClick);
     $('#sd_character_prompt_block').hide();
     $('#sd_interactive_mode').on('input', onInteractiveModeInput);
+    $('#sd_auto_generate').on('input', onAutoGenerateInput);
+    $('#sd_auto_generate_free_vram').on('input', onAutoGenerateFreeVramInput);
     $('#sd_openai_style').on('change', onOpenAiStyleSelect);
     $('#sd_openai_quality').on('change', onOpenAiQualitySelect);
     $('#sd_openai_duration').on('input', onOpenAiDurationSelect);
@@ -5928,6 +6018,7 @@ export async function init() {
     });
 
     eventSource.on(event_types.CHAT_CHANGED, onChatChanged);
+    eventSource.on(event_types.CHARACTER_MESSAGE_RENDERED, onAutoGenerate);
     eventSource.on(event_types.IMAGE_SWIPED, onImageSwiped);
 
     [event_types.SECRET_WRITTEN, event_types.SECRET_DELETED, event_types.SECRET_ROTATED].forEach(event => {

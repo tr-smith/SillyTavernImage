@@ -51,6 +51,29 @@ router.post('/ping', async (request, response) => {
     }
 });
 
+router.post('/unload', async (request, response) => {
+    try {
+        const url = new URL(request.body.url);
+        url.pathname = '/sdapi/v1/unload-checkpoint';
+
+        const result = await fetch(url, {
+            method: 'POST',
+            headers: {
+                'Authorization': getBasicAuthHeader(request.body.auth),
+            },
+        });
+
+        if (!result.ok) {
+            throw new Error('SD WebUI returned an error.');
+        }
+
+        return response.sendStatus(200);
+    } catch (error) {
+        console.error(error);
+        return response.sendStatus(500);
+    }
+});
+
 router.post('/upscalers', async (request, response) => {
     try {
         async function getUpscalerModels() {
